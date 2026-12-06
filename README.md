@@ -1,6 +1,10 @@
 # opencode-langfuse
 
+[![Latest release](https://img.shields.io/github/v/release/nathanpt/opencode-langfuse?label=release)](https://github.com/nathanpt/opencode-langfuse/releases) [![License](https://img.shields.io/github/license/nathanpt/opencode-langfuse)](./LICENSE)
+
 Langfuse observability plugin for [OpenCode](https://opencode.ai) v2.
+
+> Part of the [Langfuse plugin family](https://github.com/nathanpt/langfuse-plugins) — one tracing plugin per coding agent, sharing one set of conventions.
 
 Sends one Langfuse trace per OpenCode session: a root observation (user prompt → final assistant
 response), one generation per model request with self-computed token usage and cost, one tool
