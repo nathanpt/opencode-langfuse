@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+# Cancel superseded runs on the same ref.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Typecheck + Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install deps
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+  bundle:
+    name: Build bundle
+    # The bundle is what OpenCode loads from the git-installed package, so it is
+    # built and checked on every run, then uploaded as an artifact.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install deps
+        run: npm ci
+
+      - name: Bundle
+        run: npm run bundle
+
+      - name: Verify bundle is self-contained
+        run: |
+          set -euo pipefail
+          # The bundle must not retain any bare/package import or re-export statement —
+          # the consumer manifest carries no runtime dependencies, so only Node builtins
+          # resolve at plugin load. Matched at statement level (line-start import/export),
+          # not substring: the esbuild bundle embeds Effect codegen metadata strings that
+          # mention `from "effect/..."` and would false-positive a substring grep.
+          imports=$(grep -oE '^(import|export)[^;]*from "[^"]+"' dist/index.js | sort -u || true)
+          if [ -z "$imports" ]; then
+            echo "::error::No import statements found in dist/index.js — leak check is blind (bundle format changed?)"
+            exit 1
+          fi
+          leak=$(echo "$imports" \
+            | grep -vE '"(node:)?(fs|fs/promises|path|os|crypto|child_process|stream|events|util|url|buffer|http|https|net|tls|zlib|string_decoder|tty|dns|worker_threads|async_hooks|perf_hooks|inspector|v8|vm|timers|assert|readline|module|process|querystring)"' \
+            || true)
+          if [ -n "$leak" ]; then
+            echo "::error::Bundle contains non-builtin imports (would break plugin load):"
+            echo "$leak"
+            exit 1
+          fi
+          echo "OK: bundle is self-contained ($(echo "$imports" | wc -l) builtin import statements)"
+
+      - name: Upload bundle artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist-bundle
+          path: dist/index.js
+          if-no-files-found: error
+          retention-days: 14

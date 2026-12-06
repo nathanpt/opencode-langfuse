@@ -248,6 +248,14 @@
   10 files, 197/197 tests at the committed tree). The feature list is complete and the
   remaining open item is the distribution channel decision.
 
+- CI added 2026-12-06 (handoff 01): `.github/workflows/ci.yml` — `verify` (npm ci →
+  typecheck → test) and `bundle` (npm ci → bundle → self-contained check → artifact,
+  14-day retention) on pull_request / push master / workflow_dispatch; node 22, 5-min
+  timeouts, concurrency cancel-in-progress. The leak check is statement-anchored, not
+  omp-langfuse's substring grep: the bundle embeds Effect codegen metadata strings
+  mentioning `from "effect/..."` that would false-positive. AGENTS.md stale
+  pre-implementation status and hard-constraint 1 updated to the released state.
+
 ## Blockers and unknowns
 
 - None blocking. `GET /api/command` not listing plugin-registered commands is a v2.0.31 native

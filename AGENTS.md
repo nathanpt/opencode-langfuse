@@ -13,8 +13,10 @@ compaction spans, and trace-level scores — all filtered through privacy preset
 Derived from the sibling plugin `omp-langfuse` (`~/dev/projects/omp-langfuse`, same idea for the
 OMP harness), ported from OMP's extension API to the OpenCode v2 plugin API.
 
-**Status: pre-implementation.** Only research and design documents exist. The operator must
-approve the design before any implementation code is created.
+**Status: released.** v0.0.1 shipped 2026-11-10 (tag `v0.0.1`, GitHub Release): the
+implementation lives under `src/`, the tsx/node:test suite passes, and the self-contained
+esbuild bundle `dist/index.js` is installed from Git. CI gates every push and PR
+(`.github/workflows/ci.yml`).
 
 ### Environment
 
@@ -40,7 +42,9 @@ suite under `test/`, esbuild node22 bundle to `dist/index.js`).
 
 ### Hard constraints
 
-1. Do not create implementation code until the operator approves the design (current gate).
+1. The pre-implementation design gate is lifted (superseded by the v0.0.1 release,
+   2026-11-10). Implementation changes must pass CI (typecheck, test, bundle-leak);
+   trace-path changes additionally require live Langfuse verification (constraint 5).
 2. Trace cost is computed from token usage × a resolved price. Never trust host-reported cost
    without proving it correct for the model (omp-langfuse lesson; unverified for OpenCode).
 3. Every captured payload passes the redactor; privacy presets govern whether it is captured at all.
