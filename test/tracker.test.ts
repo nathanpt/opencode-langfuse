@@ -1061,10 +1061,16 @@ test("an unexported create coalesces usage and cost into one complete create", a
 })
 
 test("a create exported while pricing was pending is completed by an ordered update", async () => {
+  // The quote must genuinely park: with a config override the resolver
+  // short-circuits before the catalog (src/pricing.ts), so this fixture prices
+  // mock/mock-1 from the gated catalog instead and keeps the same rates as
+  // OVERRIDE_PRICE.
   const gate = Promise.withResolvers<unknown>()
+  const gatedCatalog = {
+    data: [{ id: "mock-1", providerID: "mock", cost: [{ input: 1.5, output: 9, cache: { read: 0.15, write: 1.25 } }] }],
+  }
   const transport = fakeTransport()
   const resolver = createPricingResolver({
-    overrides: { "mock/mock-1": OVERRIDE_PRICE },
     loadCatalog: () => gate.promise,
     log: () => {},
   })
@@ -1088,17 +1094,32 @@ test("a create exported while pricing was pending is completed by an ordered upd
   assert.ok(create && !("costDetails" in create.body))
 
   tracker.handleEvent(stepEnded("msg_p", "stop", BASE + 300, 3))
-  // The session chain is held by the pending quote; nothing exports yet.
-  await new Promise<void>((resolve) => setImmediate(resolve))
-  await new Promise<void>((resolve) => setImmediate(resolve))
-  assert.equal(transport.batches.length, 1, "the pending quote holds this session's export")
+  // The state chain parks inside attachPricing on the quote, so flushNow
+  // cannot settle until the gate resolves. Prove the hold by racing the held
+  // flush against a sentinel that settles one macrotask later: a non-held
+  // flush loses (its whole settle path is microtasks, which drain before any
+  // macrotask callback), a parked flush wins. No clock, no timer window.
+  const held = tracker.flushNow(SID)
+  const sentinel = Promise.withResolvers<"sentinel">()
+  setImmediate(() => sentinel.resolve("sentinel"))
+  const winner = await Promise.race([held.then(() => "flush" as const), sentinel.promise])
+  assert.equal(winner, "sentinel", "the pending quote holds this session's export flush")
+  // Nothing is dirty while parked, so even the re-armed 5 ms timer (tracker.ts
+  // re-arms it while a generation is running) can only run an empty export that
+  // never ingests — structural, not a timing window.
+  assert.equal(transport.batches.length, 1, "no export escapes while the quote is parked")
 
-  gate.resolve({ data: [] })
-  await tracker.flushNow(SID)
-  const update = flatten(transport).find((e) => e.type === "generation-update" && e.body.id === expectedGenerationId(SID, "msg_p"))
-  assert.ok(update, "cost arrives in an update on the same observation")
-  assert.ok("costDetails" in update.body)
-  near((update.body.costDetails as Record<string, number>).total, 0.00011925)
+  gate.resolve(gatedCatalog)
+  await held
+  const updateId = expectedGenerationId(SID, "msg_p")
+  const updates = flatten(transport).filter((e) => e.type === "generation-update" && e.body.id === updateId)
+  assert.equal(updates.length, 1, "cost arrives as exactly one ordered update on the same observation")
+  assert.ok("costDetails" in updates[0].body)
+  near((updates[0].body.costDetails as Record<string, number>).total, 0.00011925)
+  const updateBatchIndex = transport.batches.findIndex((batch) =>
+    batch.some((e) => e.type === "generation-update" && e.body.id === updateId),
+  )
+  assert.ok(updateBatchIndex > 0, "the priced update is exported in a batch after the create")
   // The submitted create snapshot was never mutated retroactively.
   assert.ok(!("costDetails" in transport.batches[0].find((e) => e.type === "generation-create")!.body))
 })
