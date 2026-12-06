@@ -258,7 +258,21 @@
 
 ## Blockers and unknowns
 
-- None blocking. `GET /api/command` not listing plugin-registered commands is a v2.0.31 native
+- Known flake (found 2026-12-06 by the new CI, first run): `test/tracker.test.ts:1063`
+  ("a create exported while pricing was pending is completed by an ordered update") asserts
+  `transport.batches.length === 1` across two setImmediate turns, but every `exportNow` re-arms
+  the 5ms flush timer while a generation is still `running` (`src/tracker.ts:2072`, via
+  `pendingGenerationCount`), and on a loaded runner that timer fires inside the window and exports
+  a costless `generation-update` (`2 !== 1`). The intermediate costless update is real product
+  behavior (the ordered priced update completes it later); the test's "nothing exports while the
+  quote is pending" premise is what is wrong. Same commit went red then green on rerun
+  (run 47704838652), confirming nondeterminism. Minimal fix drafted (awaits operator go — handoff
+  01 scoped CI only, no `test/` changes): replace the window assertion with a held-flushNow check
+  (`flushNow` cannot settle while the quote parks; assert no settle, resolve the gate, await the
+  held flush, and find the priced update by `costDetails` presence), which removes the only
+  wall-clock race in the suite.
+
+- Not blocking. `GET /api/command` not listing plugin-registered commands is a v2.0.31 native
   behavior (recorded in the API reference), not a plugin defect. Native OpenCode limitation
   (recorded 2026-11-10, API reference): `opencode plugin add <git-url>` fails for any git
   package whose manifest carries `workspaces` or a script named `build`/`install`/
